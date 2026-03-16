@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!-- อนุญาต cleartext เฉพาะ OSM Overpass API เท่านั้น -->
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="true">overpass-api.de</domain>
+    </domain-config>
+    <!-- ทุก domain อื่นต้องใช้ HTTPS -->
+    <base-config cleartextTrafficPermitted="false" />
+</network-security-config>
