@@ -1,0 +1,12 @@
+<resources>
+    <string name="app_name">resQ sos</string>
+    <string name="login_title">Log In</string>
+    <string name="email_label">Email Address</string>
+    <string name="email_hint">example@gmail.com</string>
+    <string name="password_label">Password</string>
+    <string name="password_hint">password</string>
+    <string name="forgot_password">Forgotten Password ?</string>
+    <string name="login_button_text">Log In</string>
+    <string name="dont_have_account">Don\'t have an Account?</string>
+    <string name="sign_up">Sign Up</string>
+</resources>

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+
+    <style name="Theme.App.Starting" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">#7B0000</item>
+
+        <item name="windowSplashScreenAnimatedIcon">@mipmap/ic_launcher</item>
+
+        <item name="windowSplashScreenAnimationDuration">1000</item>
+
+        <item name="postSplashScreenTheme">@style/Theme.ResQ</item>
+    </style>
+
+    <style name="Theme.ResQ" parent="Theme.AppCompat.DayNight.NoActionBar">
+        <item name="colorPrimary">#7B0000</item>
+        <item name="colorPrimaryDark">#4A0000</item>
+        <item name="android:statusBarColor">#7B0000</item>
+    </style>
+
+</resources>

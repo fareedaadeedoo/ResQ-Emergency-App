@@ -1,0 +1,30 @@
+{
+  "project_info": {
+    "project_number": "628387735351",
+    "firebase_url": "https://resq-3b53c-default-rtdb.asia-southeast1.firebasedatabase.app",
+    "project_id": "resq-3b53c",
+    "storage_bucket": "resq-3b53c.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:628387735351:android:2b0b7f6e9aa087b2159cb2",
+        "android_client_info": {
+          "package_name": "com.example.resq"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDrdjag8yojdteAR1K46rYJVJVZteUP04w"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
