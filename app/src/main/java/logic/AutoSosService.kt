@@ -18,7 +18,9 @@ import kotlin.math.sqrt
 class AutoSosService : Service(), SensorEventListener {
     private lateinit var sensorManager: SensorManager
     private var accelerometer: Sensor? = null
-    private val IMPACT_THRESHOLD = 12.0f
+    private val IMPACT_THRESHOLD = 25.0f  // เพิ่มจาก 12 → 25 m/s² (~2.5G) ลด false positive
+    private val COOLDOWN_MS = 3000L       // หลัง trigger ต้องรอ 3 วิก่อน detect ใหม่
+    private var lastImpactTime = 0L
     private var isCountingDown = false
     private var countDownTimer: CountDownTimer? = null
 
@@ -45,7 +47,9 @@ class AutoSosService : Service(), SensorEventListener {
             val gForce = sqrt(event.values[0] * event.values[0] +
                     event.values[1] * event.values[1] +
                     event.values[2] * event.values[2])
-            if (gForce > IMPACT_THRESHOLD) {
+            val now = System.currentTimeMillis()
+            if (gForce > IMPACT_THRESHOLD && (now - lastImpactTime) > COOLDOWN_MS) {
+                lastImpactTime = now
                 showEmergencyPopUp()
             }
         }

@@ -115,7 +115,20 @@ fun LoginScreen(
                     Text(stringResource(R.string.forgot_password), color = BrandRed,
                         fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.align(Alignment.End)
-                            .padding(top = 10.dp, bottom = 26.dp).clickable { /* จัดการลืมรหัสผ่าน */ })
+                            .padding(top = 10.dp, bottom = 26.dp).clickable {
+                                if (email.isNotEmpty()) {
+                                    auth.sendPasswordResetEmail(email.trim())
+                                        .addOnCompleteListener { task ->
+                                            if (task.isSuccessful) {
+                                                Toast.makeText(context, "ส่งอีเมลรีเซ็ตรหัสผ่านแล้ว", Toast.LENGTH_LONG).show()
+                                            } else {
+                                                Toast.makeText(context, "เกิดข้อผิดพลาด: ${task.exception?.message}", Toast.LENGTH_SHORT).show()
+                                            }
+                                        }
+                                } else {
+                                    Toast.makeText(context, "กรุณากรอกอีเมลก่อน", Toast.LENGTH_SHORT).show()
+                                }
+                            })
 
                     // --- ปุ่มเข้าสู่ระบบ (หัวใจสำคัญของการแก้ไข) ---
                     Button(

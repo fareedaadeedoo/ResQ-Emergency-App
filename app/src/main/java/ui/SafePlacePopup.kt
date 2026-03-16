@@ -71,8 +71,15 @@ fun SafePlacePopup(show: Boolean, hospitalName: String, hospitalPhone: String,
                     onClick = {
                         val uri = if (isReady) "google.navigation:q=$targetLat,$targetLng"
                         else "geo:0,0?q=$hospitalName"
-                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(uri))
-                            .setPackage("com.google.android.apps.maps"))
+                        val mapIntent = Intent(Intent.ACTION_VIEW, Uri.parse(uri))
+                            .setPackage("com.google.android.apps.maps")
+                        if (mapIntent.resolveActivity(context.packageManager) != null) {
+                            context.startActivity(mapIntent)
+                        } else {
+                            // fallback: เปิด browser แทนถ้าไม่มี Google Maps
+                            val fallbackUri = "https://www.google.com/maps/dir/?api=1&destination=$targetLat,$targetLng"
+                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(fallbackUri)))
+                        }
                     },
                     modifier = Modifier.fillMaxWidth().height(54.dp),
                     shape = RoundedCornerShape(14.dp),
