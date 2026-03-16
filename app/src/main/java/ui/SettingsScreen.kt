@@ -37,7 +37,7 @@ private val SlateGray     = Color(0xFF455A64)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen() {
+fun SettingsScreen(onSignOut: () -> Unit = {}) {
     val context         = LocalContext.current
     val settingsManager = remember { SettingsManager(context) }
 
@@ -90,12 +90,11 @@ fun SettingsScreen() {
                         }
                     }
 
-                    // อัปเดตค่าเข้าเครื่อง (Local Sync)
+                    // อัปเดตค่าเข้าเครื่อง (Local Sync — เฉพาะ SharedPrefs ไม่ trigger service)
                     settingsManager.saveProfile(userName, selectedBloodType, userMedicalInfo, emergencyContacts.toList())
                     settingsManager.isHiddenVolumeEnabled = isHiddenVolumeEnabled
-                    settingsManager.isHiddenVoiceEnabled = isHiddenVoiceEnabled
+                    settingsManager.saveHiddenVoiceEnabledLocal(isHiddenVoiceEnabled)
                     settingsManager.secretVoiceCommand = secretVoiceCommand
-                    settingsManager.setAutoSos(isAutoSosEnabled)
                 }
             }
         }
@@ -290,6 +289,7 @@ fun SettingsScreen() {
                         settingsManager.clearAllData()
                         FirebaseAuth.getInstance().signOut()
                         Toast.makeText(context, "ออกจากระบบสำเร็จ", Toast.LENGTH_SHORT).show()
+                        onSignOut()
                     },
                     modifier = Modifier.fillMaxWidth().height(50.dp),
                     shape  = RoundedCornerShape(12.dp),

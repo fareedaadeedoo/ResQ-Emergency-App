@@ -48,8 +48,8 @@ fun SafePlaceScreen(userLat: Double, userLng: Double) {
     var allPlaces by remember { mutableStateOf<List<PlaceItem>>(emptyList()) }
     var selectedCategory by remember { mutableStateOf(PlaceCategory.ALL) }
     var isLoading by remember { mutableStateOf(false) }
+    var loadError by remember { mutableStateOf(false) }
 
-    // --- 🔍 2. Logic กรองรายการตามหมวดหมู่ที่เลือก ---
     val filteredPlaces = remember(allPlaces, selectedCategory) {
         if (selectedCategory == PlaceCategory.ALL) allPlaces
         else allPlaces.filter { place ->
@@ -62,9 +62,11 @@ fun SafePlaceScreen(userLat: Double, userLng: Double) {
     LaunchedEffect(userLat, userLng) {
         if (userLat != 0.0 && userLng != 0.0) {
             isLoading = true
+            loadError = false
             sosManager.fetchAllSafePlaces(userLat, userLng) { result ->
                 allPlaces = result
                 isLoading = false
+                loadError = result.isEmpty()
             }
         }
     }
@@ -106,6 +108,17 @@ fun SafePlaceScreen(userLat: Double, userLng: Double) {
             Box(modifier = Modifier.fillMaxSize()) {
                 if (isLoading) {
                     CircularProgressIndicator(modifier = Modifier.align(Alignment.Center), color = BrandRed)
+                } else if (loadError) {
+                    Column(modifier = Modifier.align(Alignment.Center),
+                        horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(Icons.Default.WifiOff, null, tint = Color.LightGray,
+                            modifier = Modifier.size(64.dp))
+                        Spacer(Modifier.height(8.dp))
+                        Text("โหลดข้อมูลไม่สำเร็จ", color = TextSecondary, fontSize = 16.sp,
+                            fontWeight = FontWeight.Medium)
+                        Text("กรุณาตรวจสอบอินเทอร์เน็ตแล้วลองใหม่",
+                            color = TextSecondary, fontSize = 13.sp)
+                    }
                 } else if (filteredPlaces.isEmpty()) {
                     EmptyListMessage(selectedCategory.title)
                 } else {
@@ -143,7 +156,7 @@ fun SafePlaceItemCard(place: PlaceItem) {
 
     // --- 📞 5. ✨ ส่วนสำคัญ: ระบบเบอร์โทรศัพท์อัจฉริยะแยกตามสถานที่ ---
     val phoneNumber = remember(place.name, place.phone) {
-        if (!place.phone.isNullOrBlank()) {
+        if (place.phone.isNotBlank()) {
             place.phone // ถ้า API มีเบอร์จริงมาให้ (เช่น เบอร์โรงพยาบาลเฉพาะเจาะจง) ให้ใช้เบอร์นั้น
         } else {
             // กรณีไม่มีเบอร์ในฐานข้อมูล ให้วิเคราะห์ชื่อแล้วใส่เบอร์สายด่วนไทย
@@ -226,7 +239,12 @@ fun SafePlaceItemCard(place: PlaceItem) {
                     onClick = {
                         val uri = Uri.parse("google.navigation:q=${place.latLng.latitude},${place.latLng.longitude}")
                         val mapIntent = Intent(Intent.ACTION_VIEW, uri).apply { setPackage("com.google.android.apps.maps") }
-                        context.startActivity(mapIntent)
+                        if (mapIntent.resolveActivity(context.packageManager) != null) {
+                            context.startActivity(mapIntent)
+                        } else {
+                            val fallbackUri = "https://www.google.com/maps/dir/?api=1&destination=${place.latLng.latitude},${place.latLng.longitude}"
+                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(fallbackUri)))
+                        }
                     },
                     modifier = Modifier.weight(1f),
                     shape = RoundedCornerShape(10.dp),

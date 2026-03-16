@@ -47,10 +47,19 @@ class SettingsManager(private val context: Context) {
         get() = sharedPref.getString("secret_voice_command", "ช่วยด้วย") ?: "ช่วยด้วย"
         set(value) = sharedPref.edit().putString("secret_voice_command", value).apply()
 
+    // บันทึกเฉพาะ SharedPrefs โดยไม่ start/stop service (ใช้ใน LaunchedEffect sync)
+    fun saveHiddenVoiceEnabledLocal(value: Boolean) {
+        sharedPref.edit().putBoolean("hidden_voice_enabled", value).apply()
+    }
+
     private fun updateHiddenSosService(enabled: Boolean) {
         val intent = Intent(context, HiddenSos::class.java)
-        if (enabled) context.startService(intent)
-        else context.stopService(intent)
+        if (enabled) {
+            context.startService(intent)
+            context.startService(Intent(context, HiddenSos::class.java).apply { action = "START_VOICE_LISTEN" })
+        } else {
+            context.startService(Intent(context, HiddenSos::class.java).apply { action = "STOP_VOICE_LISTEN" })
+        }
     }
 
     // --- 🌟 ส่วนบันทึกโปรไฟล์และ Sync Cloud ---
@@ -83,6 +92,7 @@ class SettingsManager(private val context: Context) {
                 "bloodType" to blood,
                 "medicalInfo" to medical,
                 "emergencyContacts" to contacts.map { mapOf("name" to it.first, "phone" to it.second) },
+                "autoSosEnabled" to isAutoSosEnabled,
                 "hiddenVolumeEnabled" to isHiddenVolumeEnabled,
                 "hiddenVoiceEnabled" to isHiddenVoiceEnabled,
                 "secretVoiceCommand" to secretVoiceCommand,
@@ -128,9 +138,11 @@ class SettingsManager(private val context: Context) {
                 editor.putString("user_blood", snapshot.child("bloodType").value?.toString() ?: "A")
                 editor.putString("medical_info", snapshot.child("medicalInfo").value?.toString() ?: "")
 
-                // ดึงสถานะ Hidden SOS (ตัวต้นเหตุที่หาย)
+                // ดึงสถานะ Hidden SOS และ Auto SOS
+                val autoSosEnabled = snapshot.child("autoSosEnabled").getValue(Boolean::class.java) ?: false
                 val volEnabled = snapshot.child("hiddenVolumeEnabled").getValue(Boolean::class.java) ?: false
                 val voiceEnabled = snapshot.child("hiddenVoiceEnabled").getValue(Boolean::class.java) ?: false
+                editor.putBoolean("auto_sos_enabled", autoSosEnabled)
                 editor.putBoolean("hidden_volume_enabled", volEnabled)
                 editor.putBoolean("hidden_voice_enabled", voiceEnabled)
 

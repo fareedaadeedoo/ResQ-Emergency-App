@@ -3,19 +3,20 @@ package com.example.resq.logic
 import android.app.*
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.*
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
 import android.util.Log
+import androidx.core.content.ContextCompat
 import androidx.core.app.NotificationCompat
 import com.example.resq.MainActivity
-// แก้ไขการ Import Firebase ให้ถูกต้องตาม Dependency
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.database.FirebaseDatabase
 import com.google.firebase.database.ServerValue
 import java.text.SimpleDateFormat
 import java.util.*
-
-// หมายเหตุ: ต้องมั่นใจว่าในโฟลเดอร์ logic มีไฟล์ SettingsManager, SOSManager และ LocationHelper อยู่ด้วยนะครับ
-// ถ้าไม่มี 3 ไฟล์นี้ ตัวแปรด้านล่างจะแดงแน่นอน
 
 class HiddenSos : Service() {
     private lateinit var settingsManager: SettingsManager
@@ -23,22 +24,103 @@ class HiddenSos : Service() {
     private lateinit var locationHelper: LocationHelper
     private val CHANNEL_ID = "HIDDEN_SOS_CHANNEL"
 
+    private var speechRecognizer: SpeechRecognizer? = null
+    private val handler = Handler(Looper.getMainLooper())
+    private var isListening = false
+
     override fun onCreate() {
         super.onCreate()
         settingsManager = SettingsManager(this)
         sosManager = SOSManager(this)
         locationHelper = LocationHelper(this)
         createNotificationChannel()
+        startForeground(1003, createStickyNotification())
+    }
+
+    private fun createStickyNotification(): android.app.Notification {
+        return androidx.core.app.NotificationCompat.Builder(this, CHANNEL_ID)
+            .setContentTitle("ResQ Guard")
+            .setContentText("ระบบแจ้งเหตุลับกำลังทำงาน")
+            .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+            .setOngoing(true)
+            .build()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == "TRIGGER_SOS") {
-            Log.d("HiddenSos", "SOS Triggered!")
-            locationHelper.fetchCurrentLocation { _ ->
-                triggerSosLogic()
+        when (intent?.action) {
+            "TRIGGER_SOS" -> {
+                Log.d("HiddenSos", "SOS Triggered!")
+                locationHelper.fetchCurrentLocation { _ -> triggerSosLogic() }
             }
+            "START_VOICE_LISTEN" -> startVoiceListening()
+            "STOP_VOICE_LISTEN"  -> stopVoiceListening()
         }
         return START_STICKY
+    }
+
+    // --- Voice Command: เริ่มฟัง ---
+    private fun startVoiceListening() {
+        if (!settingsManager.isHiddenVoiceEnabled) return
+        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+            Log.w("HiddenSos", "Speech recognition ไม่รองรับในอุปกรณ์นี้")
+            return
+        }
+        // เช็ค RECORD_AUDIO permission — ถ้าไม่มีแจ้ง notification แทน crash เงียบ
+        if (ContextCompat.checkSelfPermission(this, android.Manifest.permission.RECORD_AUDIO)
+            != PackageManager.PERMISSION_GRANTED) {
+            showPermissionNotification()
+            return
+        }
+        if (isListening) return
+
+        speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this)
+        speechRecognizer?.setRecognitionListener(object : RecognitionListener {
+            override fun onResults(results: Bundle?) {
+                val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                val secretCmd = settingsManager.secretVoiceCommand.lowercase().trim()
+                val detected = matches?.any { it.lowercase().contains(secretCmd) } == true
+                if (detected) {
+                    Log.d("HiddenSos", "คำสั่งเสียงลับตรงกัน: $secretCmd")
+                    locationHelper.fetchCurrentLocation { _ -> triggerSosLogic() }
+                }
+                // ฟังซ้ำอย่างต่อเนื่อง
+                scheduleRestart()
+            }
+
+            override fun onError(error: Int) {
+                Log.w("HiddenSos", "Voice error: $error")
+                scheduleRestart()
+            }
+
+            override fun onReadyForSpeech(params: Bundle?) { isListening = true }
+            override fun onEndOfSpeech() { isListening = false }
+            override fun onBeginningOfSpeech() {}
+            override fun onRmsChanged(rmsdB: Float) {}
+            override fun onBufferReceived(buffer: ByteArray?) {}
+            override fun onPartialResults(partialResults: Bundle?) {}
+            override fun onEvent(eventType: Int, params: Bundle?) {}
+        })
+
+        val listenIntent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "th-TH")
+            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
+        }
+        speechRecognizer?.startListening(listenIntent)
+    }
+
+    private fun scheduleRestart() {
+        isListening = false
+        if (settingsManager.isHiddenVoiceEnabled) {
+            handler.postDelayed({ startVoiceListening() }, 1500)
+        }
+    }
+
+    private fun stopVoiceListening() {
+        handler.removeCallbacksAndMessages(null)
+        speechRecognizer?.destroy()
+        speechRecognizer = null
+        isListening = false
     }
 
     private fun triggerSosLogic() {
@@ -75,11 +157,15 @@ class HiddenSos : Service() {
             .child(dateFolder).child(timeKey).setValue(alertData)
 
         val contacts = settingsManager.getEmergencyContacts()
-        contacts.forEach { contact ->
-            if (contact.second.isNotEmpty()) {
-                sosManager.sendSmsToEmergencyContact(
-                    contact.second, lat, lng, realBlood, realMedicalInfo
-                )
+        if (contacts.isEmpty() || contacts.all { it.second.isBlank() }) {
+            sosManager.sendSmsToEmergencyContact("1669", lat, lng, realBlood, realMedicalInfo)
+        } else {
+            contacts.forEach { contact ->
+                if (contact.second.isNotEmpty()) {
+                    sosManager.sendSmsToEmergencyContact(
+                        contact.second, lat, lng, realBlood, realMedicalInfo
+                    )
+                }
             }
         }
 
@@ -134,5 +220,25 @@ class HiddenSos : Service() {
         }
     }
 
+    private fun showPermissionNotification() {
+        val intent = Intent(this, MainActivity::class.java)
+        val pending = PendingIntent.getActivity(this, 0, intent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val notification = NotificationCompat.Builder(this, CHANNEL_ID)
+            .setContentTitle("คำสั่งเสียงลับใช้งานไม่ได้")
+            .setContentText("กรุณาอนุญาต Microphone ใน App Settings เพื่อเปิดใช้งาน")
+            .setSmallIcon(android.R.drawable.ic_dialog_alert)
+            .setContentIntent(pending)
+            .setAutoCancel(true)
+            .build()
+        (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager)
+            .notify(1002, notification)
+    }
+
     override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onDestroy() {
+        stopVoiceListening()
+        super.onDestroy()
+    }
 }

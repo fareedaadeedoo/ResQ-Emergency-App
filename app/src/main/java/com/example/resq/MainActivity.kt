@@ -4,7 +4,6 @@ import android.Manifest
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
-import android.util.Log
 import android.view.KeyEvent
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -79,7 +78,8 @@ class MainActivity : ComponentActivity() {
                     }
                 } else {
                     // เข้าสู่หน้าหลักของแอป
-                    MainAppContent(auth, firebaseUser!!) {
+                    MainAppContent(auth, firebaseUser!!) { locationHelperRef ->
+                        locationHelperRef.stopLocationUpdates()
                         auth.signOut()
                         firebaseUser = null
                     }
@@ -89,7 +89,7 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable
-    fun MainAppContent(auth: FirebaseAuth, user: com.google.firebase.auth.FirebaseUser, onSignOut: () -> Unit) {
+    fun MainAppContent(auth: FirebaseAuth, user: com.google.firebase.auth.FirebaseUser, onSignOut: (LocationHelper) -> Unit) {
         val context = LocalContext.current
         val userDb          = FirebaseDatabase.getInstance().getReference("users")
         val alertsDb        = FirebaseDatabase.getInstance().getReference("emergency_alerts")
@@ -155,35 +155,55 @@ class MainActivity : ComponentActivity() {
                             showHospitalDialog = true
                             hospitalName = "กำลังค้นหาโรงพยาบาลใกล้ที่สุด..."
 
-                            // ดึงข้อมูลสุขภาพผู้ใช้จาก Firebase
-                            userDb.child(user.uid).get().addOnSuccessListener { snapshot ->
-                                val name         = snapshot.child("name").value?.toString()        ?: "ไม่ระบุชื่อ"
-                                val bloodType    = snapshot.child("bloodType").value?.toString()   ?: "ไม่ระบุ"
-                                val medicalNotes = snapshot.child("medicalInfo").value?.toString() ?: "ไม่มีข้อมูล"
+                            // ใช้ Local Cache ก่อนเสมอ — ส่ง SMS ได้แม้ออฟไลน์
+                            val cachedName    = settingsManager.getUserName().ifBlank { "ไม่ระบุชื่อ" }
+                            val cachedBlood   = settingsManager.getUserBlood().ifBlank { "ไม่ระบุ" }
+                            val cachedMedical = settingsManager.getMedicalInfo().ifBlank { "ไม่มีข้อมูล" }
 
-                                val dateFolder = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
-                                val timeKey    = SimpleDateFormat("HH:mm:ss",   Locale.getDefault()).format(Date())
+                            val dateFolder = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
+                            val timeKey    = SimpleDateFormat("HH:mm:ss",   Locale.getDefault()).format(Date())
 
-                                // บันทึกประวัติการขอความช่วยเหลือลง Firebase
-                                alertsDb.child(dateFolder).child(timeKey).setValue(mapOf(
-                                    "uid" to user.uid, "userName" to name, "bloodType" to bloodType,
-                                    "medicalInfo" to medicalNotes, "address" to currentAddress,
-                                    "location" to mapOf("lat" to lastLat, "lng" to lastLng),
-                                    "status" to "MANUAL_SOS_CLICKED", "timestamp" to ServerValue.TIMESTAMP
-                                ))
+                            // ส่ง SMS ทันทีจาก local cache (ไม่ต้องรอ Firebase)
+                            val contacts = settingsManager.getEmergencyContacts()
+                            if (contacts.isEmpty() || contacts.all { it.second.isBlank() }) {
+                                sosManager.sendSmsToEmergencyContact("1669", lastLat, lastLng, cachedBlood, cachedMedical)
+                            } else {
+                                contacts.forEach { if (it.second.isNotEmpty())
+                                    sosManager.sendSmsToEmergencyContact(it.second, lastLat, lastLng, cachedBlood, cachedMedical)
+                                }
+                            }
 
-                                // ส่ง SMS หาผู้ติดต่อฉุกเฉิน
-                                val contacts = settingsManager.getEmergencyContacts()
-                                if (contacts.isEmpty()) {
-                                    sosManager.sendSmsToEmergencyContact("1669", lastLat, lastLng, bloodType, medicalNotes)
-                                } else {
-                                    contacts.forEach { if (it.second.isNotEmpty())
-                                        sosManager.sendSmsToEmergencyContact(it.second, lastLat, lastLng, bloodType, medicalNotes)
-                                    }
+                            // บันทึก Firebase (async — ไม่บล็อก ถ้าออฟไลน์จะ queue ไว้)
+                            userDb.child(user.uid).get()
+                                .addOnSuccessListener { snapshot ->
+                                    val name      = snapshot.child("name").value?.toString()      ?: cachedName
+                                    val bloodType = snapshot.child("bloodType").value?.toString() ?: cachedBlood
+                                    val medical   = snapshot.child("medicalInfo").value?.toString() ?: cachedMedical
+                                    alertsDb.child(dateFolder).child(timeKey).setValue(mapOf(
+                                        "uid" to user.uid, "userName" to name, "bloodType" to bloodType,
+                                        "medicalInfo" to medical, "address" to currentAddress,
+                                        "location" to mapOf("lat" to lastLat, "lng" to lastLng),
+                                        "status" to "MANUAL_SOS_CLICKED", "timestamp" to ServerValue.TIMESTAMP
+                                    ))
+                                }
+                                .addOnFailureListener {
+                                    // ออฟไลน์: บันทึกด้วยข้อมูล local cache แทน
+                                    alertsDb.child(dateFolder).child(timeKey).setValue(mapOf(
+                                        "uid" to user.uid, "userName" to cachedName, "bloodType" to cachedBlood,
+                                        "medicalInfo" to cachedMedical, "address" to currentAddress,
+                                        "location" to mapOf("lat" to lastLat, "lng" to lastLng),
+                                        "status" to "MANUAL_SOS_CLICKED", "timestamp" to ServerValue.TIMESTAMP
+                                    ))
                                 }
 
-                                // ค้นหาโรงพยาบาลที่ใกล้ที่สุดเพื่อแสดงใน Popup
-                                sosManager.fetchNearestHospitalOSM(lastLat, lastLng) { name, phone, lat, lng ->
+                            // ค้นหาโรงพยาบาล — fallback ทันทีถ้า OSM ไม่ตอบ
+                            sosManager.fetchNearestHospitalOSM(lastLat, lastLng) { name, phone, lat, lng ->
+                                if (name == "ไม่พบโรงพยาบาลใกล้เคียง" || lat == 0.0) {
+                                    hospitalName  = "โรงพยาบาลใกล้เคียง (ไม่มีอินเทอร์เน็ต)"
+                                    hospitalPhone = "1669"
+                                    hospitalLat   = 0.0
+                                    hospitalLng   = 0.0
+                                } else {
                                     hospitalName  = name
                                     hospitalPhone = phone
                                     hospitalLat   = lat
@@ -197,7 +217,7 @@ class MainActivity : ComponentActivity() {
                     1 -> SafePlaceScreen(userLat = lastLat, userLng = lastLng)
 
                     //  หน้า Settings: ตั้งค่าแอปและจัดการผู้ติดต่อ
-                    2 -> SettingsScreen()
+                    2 -> SettingsScreen(onSignOut = { onSignOut(locationHelper) })
                 }
 
                 //  Popup นำทางไปยังโรงพยาบาล (จะเด้งขึ้นมาเมื่อกด SOS)
